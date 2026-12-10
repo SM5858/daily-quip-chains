@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireSuperadmin } from "@/lib/auth";
-import { getChain, getRun, mediaUrl } from "@/lib/chain-data";
+import { getChain, getRun, listRuns, mediaUrl } from "@/lib/chain-data";
 import { formatDateTime } from "@/lib/date";
 import AppNav from "@/components/app-nav";
 import DeleteRunButton from "@/components/delete-run-button";
+import RerunButton from "@/components/rerun-button";
 import RunReceipt from "@/components/run-receipt";
 import { Badge, Card, Duration, PageHeader } from "@/components/ui";
 
@@ -23,6 +24,17 @@ export default async function RunPage({
 
   const { run, steps } = found;
   const chain = await getChain(run.chain_id);
+
+  // The run immediately before this one, for the "compare" shortcut. Runs come
+  // back newest first, so the first one older than this is the one wanted.
+  const siblings = await listRuns(run.chain_id, 60);
+  const previous =
+    siblings.find(
+      (other) =>
+        other.id !== run.id &&
+        new Date(other.created_at).getTime() < new Date(run.created_at).getTime()
+    ) ?? null;
+
   const inputImage = mediaUrl(run.input_image_path);
   const finalImage = mediaUrl(run.final_image_path);
 
@@ -115,6 +127,23 @@ export default async function RunPage({
               )}
             </Card>
           )}
+
+          <Card
+            title="Iterate on this"
+            hint="Change a step, then send this exact input through the chain again — the two runs land side by side, with the prompt difference marked."
+          >
+            <div className="flex flex-wrap items-center gap-5">
+              <RerunButton runId={run.id} prominent />
+              {previous && (
+                <Link
+                  href={`/chains/${run.chain_id}/compare?a=${previous.id}&b=${run.id}`}
+                  className="text-xs font-medium text-accent hover:underline"
+                >
+                  Compare with the run before this one
+                </Link>
+              )}
+            </div>
+          </Card>
         </div>
       </main>
     </>

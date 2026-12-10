@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireSuperadmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { getChain, getSteps, listModels } from "@/lib/chain-data";
+import { getChain, getRun, getSteps, listModels, MEDIA_BUCKET } from "@/lib/chain-data";
 import { runChain } from "@/lib/chain-runner";
 import { fail, ok, type ActionState } from "@/lib/action-state";
 import type { InputKind, OutputKind } from "@/lib/types";
@@ -33,6 +33,14 @@ function slugify(value: string) {
       .replace(/^-+|-+$/g, "")
       .slice(0, 48) || "chain"
   );
+}
+
+/** The stored path is the only record of an input image's type. */
+function mimeForPath(path: string) {
+  if (path.endsWith(".png")) return "image/png";
+  if (path.endsWith(".webp")) return "image/webp";
+  if (path.endsWith(".gif")) return "image/gif";
+  return "image/jpeg";
 }
 
 const INPUT_KINDS: InputKind[] = ["none", "text", "image"];
@@ -366,4 +374,79 @@ export async function deleteRun(
   }
   revalidatePath("/");
   return ok("Run deleted.");
+}
+
+/**
+ * Runs a chain again with exactly what an earlier run was given, and lands on
+ * the two of them side by side.
+ *
+ * This is the loop the tool exists for: edit a step, feed it the same input,
+ * see what moved. Re-typing the input by hand defeats it — a prompt is only
+ * worth comparing against another prompt if everything else is held still, and
+ * an admin re-typing "a cluttered laundry room" from memory is not holding it
+ * still. The image is read back out of storage and written under the new run's
+ * own path, so the two runs stay independent: deleting either one cannot take
+ * the other's input picture with it.
+ */
+export async function rerunChainAction(
+  _prev: ActionState,
+  formData: FormData
+): Promise<ActionState> {
+  const { user } = await requireSuperadmin();
+
+  const sourceRunId = text(formData, "run_id");
+  if (!sourceRunId) return fail("Missing run.");
+
+  const source = await getRun(sourceRunId);
+  if (!source) return fail("That run no longer exists.");
+
+  const chain = await getChain(source.run.chain_id);
+  if (!chain) return fail("That chain no longer exists.");
+
+  const steps = await getSteps(chain.id);
+  if (steps.filter((step) => step.enabled).length === 0) {
+    return fail("This chain has no enabled steps left to run.");
+  }
+
+  let image: { bytes: Uint8Array; mimeType: string } | null = null;
+  if (source.run.input_image_path) {
+    const supabase = await createClient();
+    const { data, error } = await supabase.storage
+      .from(MEDIA_BUCKET)
+      .download(source.run.input_image_path);
+
+    if (error || !data) {
+      return fail(
+        `Could not read the original input image back: ${
+          error?.message ?? "it is no longer in storage"
+        }`
+      );
+    }
+
+    image = {
+      bytes: new Uint8Array(await data.arrayBuffer()),
+      mimeType: data.type || mimeForPath(source.run.input_image_path),
+    };
+  }
+
+  let outcome;
+  try {
+    outcome = await runChain({
+      chain,
+      steps,
+      registry: await listModels(),
+      userId: user.id,
+      inputText: source.run.input_text ?? "",
+      image,
+    });
+  } catch (cause) {
+    return fail(cause instanceof Error ? cause.message : "The re-run failed to start.");
+  }
+
+  revalidatePath(`/chains/${chain.id}`);
+  revalidatePath(`/chains/${chain.id}/media`);
+  revalidatePath("/");
+  // Straight to the comparison rather than to the new receipt: on its own a
+  // second receipt says nothing, and the reason for re-running was the delta.
+  redirect(`/chains/${chain.id}/compare?a=${sourceRunId}&b=${outcome.runId}`);
 }

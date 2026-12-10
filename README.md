@@ -145,6 +145,34 @@ Images live in a public `chain-media` bucket under random UUID paths. Rows store
 the object **path**, not a URL, so the bucket can be renamed or locked down
 later without rewriting any of them.
 
+## Re-running an input, and comparing two runs
+
+Editing a prompt is guesswork until the edit is measured, and a single run
+measures nothing. So the tool holds the input still and lets the chain move:
+
+- **Re-run this same input** — on any run, on the media gallery, and at the
+  foot of a comparison. It reads that run's `input_text` back out of the row
+  and, for an image chain, downloads the input picture out of storage and
+  writes it under the *new* run's own path. Two runs that share an input never
+  share an object, so deleting one cannot take the other's picture with it.
+- **`/chains/[id]/compare?a=…&b=…`** — the two runs step for step. Outputs sit
+  side by side, because that is the judgement being made. The prompts do not:
+  two long prompts side by side is a spot-the-difference puzzle, so what goes
+  between them is a line diff (`lib/diff.ts`, a plain LCS — no dependency),
+  which answers the only question being asked of them. A badge per step says
+  `same prompt` or `prompt changed · n lines`.
+
+Re-running redirects straight to the comparison rather than to the new receipt:
+on its own a second receipt says nothing, and the delta was the reason for
+pressing the button. Both run ids are in the URL, so a comparison is something
+that can be kept, linked or sent on.
+
+Whichever order the two ids arrive in, the older run is rendered on the left —
+"Earlier run" is a fact about the run, not about the query string. Both runs are
+checked to belong to the chain in the path, since the ids come from the URL and
+lining two unrelated chains up step for step would be nonsense rather than an
+error.
+
 ## Data model
 
 | Table | Role |

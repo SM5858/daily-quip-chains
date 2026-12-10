@@ -10,7 +10,9 @@ import {
 } from "@/lib/chain-data";
 import { formatDateTime, formatRelative } from "@/lib/date";
 import AppNav from "@/components/app-nav";
+import ComparePicker from "@/components/compare-picker";
 import DeleteRunButton from "@/components/delete-run-button";
+import RerunButton from "@/components/rerun-button";
 import {
   Badge,
   Card,
@@ -83,6 +85,16 @@ export default async function ChainMediaPage({
             hint="Successful runs only"
           />
         </div>
+
+        {runs.length >= 2 && (
+          <Card
+            title="Compare two runs"
+            hint="Pick a run and a later one to see them step for step, with the lines of the prompt that changed in between marked. The quickest route is the “re-run this same input” button on any run below."
+            className="mb-8"
+          >
+            <ComparePicker chainId={chain.id} runs={runs} />
+          </Card>
+        )}
 
         <section className="mb-10">
           <h2 className="mb-3 text-sm font-semibold">Runs from this tool</h2>
@@ -198,13 +210,14 @@ export default async function ChainMediaPage({
                       ))}
                     </div>
 
-                    <div className="mt-4 flex items-center gap-4 border-t border-line pt-3">
+                    <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-line pt-3">
                       <Link
                         href={`/runs/${run.id}`}
                         className="text-xs font-medium text-accent hover:underline"
                       >
                         Full receipt
                       </Link>
+                      <RerunButton runId={run.id} />
                       <DeleteRunButton runId={run.id} chainId={chain.id} />
                     </div>
                   </li>

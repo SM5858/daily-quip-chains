@@ -54,6 +54,14 @@ export default async function ChainPage({
               ) : (
                 <Badge tone="neutral">off</Badge>
               )}
+              {runs.length >= 2 && (
+                <Link
+                  href={`/chains/${chain.id}/compare`}
+                  className="h-9 rounded-lg border border-line px-4 text-sm font-medium leading-9 transition-colors hover:bg-surface-2"
+                >
+                  Compare runs
+                </Link>
+              )}
               <Link
                 href={`/chains/${chain.id}/media`}
                 className="h-9 rounded-lg border border-line px-4 text-sm font-medium leading-9 transition-colors hover:bg-surface-2"
