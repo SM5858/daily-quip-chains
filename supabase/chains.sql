@@ -463,3 +463,26 @@ update public.prompt_chains
 
 select slug, kind, input_kind, enabled, mix_weight
   from public.prompt_chains order by kind, slug;
+
+-- ===========================================================================
+-- 9. The template a step used, kept with the run
+-- ===========================================================================
+--
+-- `prompt_sent` is the template with its placeholders already filled in, which
+-- is the right record of what the model received — but it is the wrong thing
+-- to diff two runs by. A step whose template says `{{previous}}` sends a
+-- different prompt every single time, because the step before it never answers
+-- the same way twice. Comparing two runs on `prompt_sent` alone reports step 2
+-- as "changed" when nobody touched it, and buries a two-line edit to step 3
+-- under thirty lines of cascade.
+--
+-- So the template is kept as well. The edit is then the difference between two
+-- templates, and the cascade is the difference between two sent prompts — two
+-- separate questions, which the comparison can finally tell apart.
+--
+-- Nullable on purpose: runs recorded before this column existed have no
+-- template to show, and the comparison falls back to diffing sent prompts for
+-- them rather than pretending otherwise.
+
+alter table public.chain_run_steps
+  add column if not exists template_used text;

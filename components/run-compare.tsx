@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { mediaUrl } from "@/lib/chain-data";
-import { changeCount, collapseUnchanged, diffLines } from "@/lib/diff";
+import { changeCount, collapseUnchanged, diffLines, sameText } from "@/lib/diff";
 import { formatDateTime } from "@/lib/date";
 import { Badge, Card, Duration, StatTile } from "@/components/ui";
 import type { ChainRun, ChainRunStep } from "@/lib/types";
@@ -61,7 +61,20 @@ function DiffRow({ mark, text }: { mark: "same" | "added" | "removed"; text: str
   );
 }
 
-function PromptDiff({ before, after }: { before: string; after: string }) {
+function PlainLines({ text }: { text: string }) {
+  return (
+    <div className="overflow-x-auto rounded-lg bg-surface-2 py-2 font-mono text-xs leading-relaxed">
+      {text.split("\n").map((line, index) => (
+        <DiffRow key={index} mark="same" text={line} />
+      ))}
+    </div>
+  );
+}
+
+/** The difference between two texts, or the text itself when there is none. */
+function DiffBlock({ before, after }: { before: string; after: string }) {
+  if (sameText(before, after)) return <PlainLines text={after} />;
+
   const lines = collapseUnchanged(diffLines(before, after));
 
   return (
@@ -156,14 +169,34 @@ export default function RunCompare({
   const stepAt = (side: RunWithSteps, position: number) =>
     side.steps.find((step) => step.position === position);
 
-  const sameInput =
-    (earlier.run.input_text ?? "") === (later.run.input_text ?? "");
+  const sameInput = sameText(
+    earlier.run.input_text ?? "",
+    later.run.input_text ?? ""
+  );
 
+  // How many steps were actually edited between the two runs, which is a
+  // different number from how many prompts came out different.
+  let templatesKnown = 0;
+  let stepsEdited = 0;
   let promptsChanged = 0;
+
   for (const position of positions) {
-    const before = stepAt(earlier, position)?.prompt_sent;
-    const after = stepAt(later, position)?.prompt_sent;
-    if (before !== after) promptsChanged += 1;
+    const before = stepAt(earlier, position);
+    const after = stepAt(later, position);
+
+    if (!sameText(before?.prompt_sent ?? "", after?.prompt_sent ?? "")) {
+      promptsChanged += 1;
+    }
+
+    if (
+      typeof before?.template_used === "string" &&
+      typeof after?.template_used === "string"
+    ) {
+      templatesKnown += 1;
+      if (!sameText(before.template_used, after.template_used)) {
+        stepsEdited += 1;
+      }
+    }
   }
 
   const earlierMs = earlier.run.latency_ms;
@@ -180,11 +213,23 @@ export default function RunCompare({
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <StatTile label="Steps compared" value={positions.length} />
-        <StatTile
-          label="Prompts that changed"
-          value={promptsChanged}
-          hint={promptsChanged === 0 ? "Same prompts both times" : undefined}
-        />
+        {templatesKnown > 0 ? (
+          <StatTile
+            label="Steps you edited"
+            value={stepsEdited}
+            hint={
+              promptsChanged > stepsEdited
+                ? `${promptsChanged} prompts came out different — earlier steps do not repeat themselves`
+                : undefined
+            }
+          />
+        ) : (
+          <StatTile
+            label="Prompts that changed"
+            value={promptsChanged}
+            hint="This run pair predates the template log"
+          />
+        )}
         <StatTile
           label="Time difference"
           value={
@@ -244,10 +289,26 @@ export default function RunCompare({
       {positions.map((position) => {
         const before = stepAt(earlier, position);
         const after = stepAt(later, position);
+
         const beforePrompt = before?.prompt_sent ?? "";
         const afterPrompt = after?.prompt_sent ?? "";
-        const changed = beforePrompt !== afterPrompt;
-        const changes = changed
+        const promptChanged = !sameText(beforePrompt, afterPrompt);
+
+        // The template is what an admin edits; the sent prompt is that
+        // template with earlier steps' answers poured into it. Only the first
+        // of those is a decision, so when both runs recorded their templates
+        // the badge speaks about the template and nothing else.
+        const beforeTemplate = before?.template_used ?? null;
+        const afterTemplate = after?.template_used ?? null;
+        const canCompareTemplates =
+          beforeTemplate !== null && afterTemplate !== null;
+        const templateChanged =
+          canCompareTemplates && !sameText(beforeTemplate, afterTemplate);
+
+        const editedLines = templateChanged
+          ? changeCount(diffLines(beforeTemplate ?? "", afterTemplate ?? ""))
+          : 0;
+        const promptLines = promptChanged
           ? changeCount(diffLines(beforePrompt, afterPrompt))
           : 0;
 
@@ -261,9 +322,19 @@ export default function RunCompare({
                 : undefined
             }
             action={
-              changed ? (
+              canCompareTemplates ? (
+                templateChanged ? (
+                  <Badge tone="accent">
+                    step edited · {editedLines} line
+                    {editedLines === 1 ? "" : "s"}
+                  </Badge>
+                ) : (
+                  <Badge tone="neutral">step not touched</Badge>
+                )
+              ) : promptChanged ? (
                 <Badge tone="accent">
-                  prompt changed · {changes} line{changes === 1 ? "" : "s"}
+                  prompt changed · {promptLines} line
+                  {promptLines === 1 ? "" : "s"}
                 </Badge>
               ) : (
                 <Badge tone="neutral">same prompt</Badge>
@@ -277,22 +348,37 @@ export default function RunCompare({
               <StepOutput step={after} />
             </div>
 
-            <details className="mt-4 border-t border-line pt-3">
+            {canCompareTemplates && (
+              <details className="mt-4 border-t border-line pt-3" open={templateChanged}>
+                <summary className="cursor-pointer text-xs font-medium text-muted transition-colors hover:text-foreground">
+                  {templateChanged
+                    ? "What you changed in this step"
+                    : "This step's template — the same both times"}
+                </summary>
+                <div className="mt-2 max-h-80 overflow-auto">
+                  <DiffBlock
+                    before={beforeTemplate ?? ""}
+                    after={afterTemplate ?? ""}
+                  />
+                </div>
+              </details>
+            )}
+
+            <details className="mt-3 border-t border-line pt-3">
               <summary className="cursor-pointer text-xs font-medium text-muted transition-colors hover:text-foreground">
-                {changed
-                  ? "What changed in the prompt that was sent"
-                  : "The prompt both runs sent"}
+                {promptChanged
+                  ? "What the model actually received, and how it differed"
+                  : "What the model actually received"}
               </summary>
+              {canCompareTemplates && promptChanged && !templateChanged && (
+                <p className="mt-2 text-xs text-muted">
+                  Nothing was edited here. This moved anyway, because the step
+                  before it did not answer the same way twice and its answer is
+                  part of this prompt.
+                </p>
+              )}
               <div className="mt-2 max-h-80 overflow-auto">
-                {changed ? (
-                  <PromptDiff before={beforePrompt} after={afterPrompt} />
-                ) : (
-                  <div className="overflow-x-auto rounded-lg bg-surface-2 py-2 font-mono text-xs leading-relaxed">
-                    {afterPrompt.split("\n").map((line, index) => (
-                      <DiffRow key={index} mark="same" text={line} />
-                    ))}
-                  </div>
-                )}
+                <DiffBlock before={beforePrompt} after={afterPrompt} />
               </div>
             </details>
           </Card>

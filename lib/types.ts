@@ -64,6 +64,9 @@ export type ChainRunStep = {
   position: number;
   label: string;
   model: string | null;
+  /** The step's template as it stood when this run used it — the thing an
+   *  admin actually edits. Null on runs recorded before it was kept. */
+  template_used: string | null;
   prompt_sent: string;
   output_text: string | null;
   output_image_path: string | null;

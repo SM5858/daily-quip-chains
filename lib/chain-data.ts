@@ -131,7 +131,7 @@ export async function getRun(
   const { data: steps } = await supabase
     .from("chain_run_steps")
     .select(
-      "id, run_id, step_id, position, label, model, prompt_sent, output_text, output_image_path, status, error_message, latency_ms, created_at"
+      "id, run_id, step_id, position, label, model, template_used, prompt_sent, output_text, output_image_path, status, error_message, latency_ms, created_at"
     )
     .eq("run_id", id)
     .order("position")
@@ -151,7 +151,7 @@ export async function stepsForRuns(
   const { data } = await supabase
     .from("chain_run_steps")
     .select(
-      "id, run_id, step_id, position, label, model, prompt_sent, output_text, output_image_path, status, error_message, latency_ms, created_at"
+      "id, run_id, step_id, position, label, model, template_used, prompt_sent, output_text, output_image_path, status, error_message, latency_ms, created_at"
     )
     .in("run_id", runIds)
     .order("position")

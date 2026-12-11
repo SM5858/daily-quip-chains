@@ -10,6 +10,18 @@
 
 export type DiffMark = "same" | "added" | "removed";
 
+/** CRLF folded to LF — see the note in the chain actions on where CRLF enters. */
+export const normalizeNewlines = (text: string) => text.replace(/\r\n?/g, "\n");
+
+/**
+ * Whether two texts say the same thing. Never compare stored prompt or
+ * template text with `===`: two copies that disagree only about line endings
+ * are not a change, and reporting them as one is how a one-line edit comes out
+ * looking like a rewrite.
+ */
+export const sameText = (a: string, b: string) =>
+  normalizeNewlines(a) === normalizeNewlines(b);
+
 export type DiffLine = { text: string; mark: DiffMark };
 
 /**
@@ -26,8 +38,10 @@ const MAX_LINES = 400;
  * lines only in `after` are `added`.
  */
 export function diffLines(before: string, after: string): DiffLine[] {
-  const a = before.split("\n").slice(0, MAX_LINES);
-  const b = after.split("\n").slice(0, MAX_LINES);
+  // Independently of what is stored, a diff is about content: two copies of
+  // the same text that disagree only about CRLF are not a change.
+  const a = normalizeNewlines(before).split("\n").slice(0, MAX_LINES);
+  const b = normalizeNewlines(after).split("\n").slice(0, MAX_LINES);
 
   // lengths[i][j] is the length of the longest common subsequence of a[i..]
   // and b[j..]. Filled from the end so the walk forward below can decide, at

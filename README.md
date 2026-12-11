@@ -159,8 +159,25 @@ measures nothing. So the tool holds the input still and lets the chain move:
   side by side, because that is the judgement being made. The prompts do not:
   two long prompts side by side is a spot-the-difference puzzle, so what goes
   between them is a line diff (`lib/diff.ts`, a plain LCS — no dependency),
-  which answers the only question being asked of them. A badge per step says
-  `same prompt` or `prompt changed · n lines`.
+  which answers the only question being asked of them.
+
+The badge on each step reads **`step edited`** or **`step not touched`**, and
+that distinction needs the `template_used` column. `prompt_sent` is the right
+record of what a model received, but the wrong thing to compare two runs by: a
+template containing `{{previous}}` sends a different prompt every time, because
+the step before it never answers the same way twice. Diffing sent prompts
+alone reports step 2 as changed when nobody touched it, and buries a two-line
+edit to step 3 under thirty lines of cascade. So each run step keeps the
+template it used, and the comparison asks two separate questions — *what did
+you change* (the template diff, open by default) and *what did the model
+actually receive* (the prompt diff, which carries a note when it moved on its
+own). Runs recorded before that column existed fall back to the prompt diff.
+
+One trap worth naming: a browser normalizes a `<textarea>` to CRLF on submit,
+so the first save of any LF template rewrites every line ending. Left alone,
+that makes a one-line edit diff as a full rewrite. Templates are normalized to
+LF on write, and `sameText()` compares by content — never `===` on stored
+prompt or template text.
 
 Re-running redirects straight to the comparison rather than to the new receipt:
 on its own a second receipt says nothing, and the delta was the reason for

@@ -19,8 +19,19 @@ import type { InputKind, OutputKind } from "@/lib/types";
  * check here is so a non-admin gets a redirect instead of a silent no-op.
  */
 
+/**
+ * A form field, with CRLF folded to LF.
+ *
+ * A browser normalizes a <textarea>'s value to CRLF when it submits it, per
+ * the HTML spec. Stored as-is, the first save of any template written with LF
+ * — every seeded one — silently rewrites all of its line endings, and a later
+ * diff of that template against an earlier copy then reports every single line
+ * as edited. Normalizing here means the database holds one kind of newline.
+ */
 const text = (formData: FormData, name: string) =>
-  String(formData.get(name) ?? "").trim();
+  String(formData.get(name) ?? "")
+    .replace(/\r\n/g, "\n")
+    .trim();
 
 const bool = (formData: FormData, name: string) => formData.get(name) === "on";
 
